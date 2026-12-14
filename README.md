@@ -1,43 +1,79 @@
-# Grid Intelligence · 전력 수요 예보 보정과 재현
+# New England power demand · Day-ahead forecast replay
 
-뉴잉글랜드 전력 운영기관 ISO-NE의 다음 날 공식 수요 예보를 과거 오차와 기온으로 개선할 수 있는지 시험한 DE·DS 프로젝트입니다. **전날 현지 정오까지 알 수 있었던 정보**로 예보를 재현하고, 이후 실측과 비교했습니다. 같은 날짜를 다시 처리할 수 있도록 원본 보관, 실패 구간 복구, 예측과 평가 이력 저장까지 구현했습니다.
+English · [한국어](README.ko.md)
 
-## 핵심 결과
+Could I reproduce the forecast New England could have used at noon on the previous day, even after demand figures changed? I built the archive, hourly data models and replay workflow, then evaluated a temperature-based correction to decide which forecast to store.
 
-| 영역 | 확인한 결과 |
+[Portfolio case study](https://jiwoon-oh.github.io/portfolio/projects/power-demand/) · [Architecture and ERD](docs/phase-9/implemented-system.md)
+
+## Pipeline
+
+[![Implemented architecture from ISO-NE and NOAA through archived files and hourly inputs to model comparison and versioned forecast evaluation.](docs/phase-9/pipeline.en.png)](docs/phase-9/pipeline.en.png)
+
+[Read the system diagram and foreign keys](docs/phase-9/implemented-system.md)
+
+## Which version was available at noon?
+
+Over 24 months I processed 17,520 hours across 730 operating days. A file in the archive proves that I collected it. Replaying a past decision also requires evidence that the forecast was available by the cutoff. I keyed the joins by UTC hour so the two local 1 a.m. hours at the autumn clock change stay distinct.
+
+The availability audit excluded 48 hours across two dates with a late or uncertain market deadline, plus two hours missing from the source forecast. That left **17,470 eligible hours** for the common dataset. Ordinary-day availability follows the market schedule. Historical scoring assumes actuals become available 48 hours after the interval ends. [Backfill and availability audit](docs/phase-4/phase-4-report.md)
+
+## What happened when I retried a day?
+
+| Test | Observed result |
 | --- | --- |
-| 데이터 엔지니어링 | ISO-NE 전력과 NOAA 기온 자료 **24개월, 730일·17,520시간**을 처리했습니다. 7일 백필 실험에서 실패한 하루만 다시 처리해 **168시간**을 채웠습니다. [수집과 복구 결과](docs/phase-4/phase-4-report.md) |
-| 데이터 과학 | 마지막 1년의 같은 **8,735시간**에서 보정 모델을 비교했습니다. 사전에 고른 기온 포함 Ridge의 MAE 차이는 **+14.07 MW**였고, 7일 블록 재표집으로 구한 95% 구간은 **+5.98~+20.41 MW**였습니다. 사전 채택 기준은 이 구간 전체가 0보다 작은 경우였으므로 공식 예보를 유지했습니다. [모델 평가](docs/phase-5/phase-5-report.md) |
-| 예측·평가 이력 | 같은 예측을 실습용 정정 실측으로 다시 평가하고, 원래 예측과 두 평가 이력을 함께 보존했습니다. [버전 추적 실험](docs/phase-6/phase-6-report.md) |
-| EC2 통합 시연 | 같은 하루의 DAG를 두 번 실행한 뒤 **예측·평가 각 24시간과 저장 실행 각 1건**이 유지됐습니다. [통합 시연](docs/phase-8/phase-8-report.md) |
+| Fail December 4 during a seven-day backfill | Retrying that operating day alone completed the week with 168 hours. |
+| Replay January 15, 2026 twice locally | The first run inserted 24 hourly predictions and 24 evaluations. The repeat inserted zero of each. All 18 dbt checks passed on both runs. |
+| Repeat the same day on EC2 | Both Airflow runs succeeded. PostgreSQL retained one forecast run and one evaluation run covering 24 hours each. |
 
-## 모델 비교
+I gave forecasts and evaluations separate identities so a corrected actual can generate another score for the same prediction. In a controlled revision test, adding 100 MW to the first actual lowered the absolute error from 166.04 to 66.04 MW. The original 11,610 MW forecast and both evaluations remained available for inspection. [Revision experiment](docs/phase-6/phase-6-report.md) · [Replay results](docs/phase-8/phase-8-report.md)
 
-MAE는 시간별 예측 오차의 절댓값을 평균한 값입니다. 낮을수록 실제 수요에 가까웠다는 뜻입니다. 첫 1년으로 설정을 고르고 마지막 1년으로 비교했습니다.
+## Which forecast did I keep?
 
-| 방법 | 사계절 테스트 MAE |
+I trained a Ridge model to correct the ISO-NE forecast using calendar inputs and temperature forecasts for three cities. I selected the candidate on earlier chronological validation periods and compared it with the official forecast on the same **8,735 held-out hours**. The adoption rule required the 95% interval for the change in mean absolute error to fall entirely below zero.
+
+| Forecast | Mean absolute error |
 | --- | ---: |
-| ISO-NE 공식 예보 · 유지 | 309.35 MW |
-| 시간대 평균 오차 보정 | 309.20 MW |
-| 기온 제외 Ridge | 321.54 MW |
-| 기온 포함 Ridge · 사전 지정 후보 | 323.42 MW |
-| 기온 포함 트리 부스팅 · 후속 탐색 | 312.46 MW |
+| ISO-NE day-ahead forecast | 309.35 MW |
+| Ridge with temperature | 323.42 MW |
 
-시간대 평균 보정의 0.16 MW 차이는 이 표본에서 관측한 값이며, 우위를 확인하는 검정은 설계에 포함하지 않았습니다. 트리 부스팅은 최종 결과를 본 뒤 같은 기간을 다시 사용한 탐색입니다. 보정을 새로 채택하려면 후보와 기준을 먼저 정하고 결과를 보지 않은 기간에서 검증해야 합니다. [평가 방법과 계절별 결과](docs/phase-5/phase-5-report.md)
+The correction increased error by 14.07 MW, with a 95% block-bootstrap interval of +5.98 to +20.41 MW. I kept the official forecast in the replay workflow. The EC2 demonstration covers one archived operating day. The model comparison covers the final year. [Evaluation design and results](docs/phase-5/phase-5-report.md)
 
-## 시스템과 데이터 구조
+[Explore the monthly errors and hourly replay](https://jiwoon-oh.github.io/portfolio/projects/power-demand/#monitoring). To regenerate the charts, use the Phase 5 final predictions CSV and Matplotlib with a Korean font installed.
 
-**Python**이 원본을 수집하고 **EBS**에 보관합니다. **Airflow**는 EC2에서 백필과 하루치 시연을 실행합니다. **PostgreSQL**은 자료와 이력을 저장하고, **dbt**는 공식 예보·기온·실측을 UTC 기준으로 연결해 당시 사용할 수 있었던 자료를 선택합니다. 최종 모델 비교는 EC2에서 고정 데이터를 읽기 전용으로 추출해 Windows의 Python에서 실행했습니다. [실제 시스템 구성도와 ERD](docs/phase-9/implemented-system.md)
+```sh
+python scripts/plot_forecast_monitor.py path/to/predictions.csv charts
+```
 
-## 시연과 재현 범위
+## Code and evidence
 
-이 저장소에는 포트폴리오 문서, 구현 코드, 단위 테스트와 시간 분할을 검증할 수 있는 날짜별 감사 표본이 있습니다. 원본 체크섬이 필요한 감사 버전과 실습 데이터, 고정 모델 추출은 별도 보관 자료입니다. 이 공개본에서 Windows 빠른 시작을 실행할 수 있으며, EC2 통합 시연과 실제 데이터 모델 평가에는 별도 보관 자료를 사용합니다.
+| Question | Implementation | Evidence |
+| --- | --- | --- |
+| Which data was available by noon? | [dbt SQL](dbt/models/forecast_inputs.sql) | [Data contract](docs/DATA_CONTRACT.md) |
+| How is a failed day recovered? | [Airflow DAG](airflow/dags/phase4_archive_replay.py) | [Seven-day recovery](docs/phase-4/linux-replay-lab.md#부분-복구-실제-결과) |
+| Does replay duplicate rows? | [Replay code](src/phase8_demo.py) | [Local and EC2 results](docs/phase-8/phase-8-report.md) |
+| What changes after a revised actual? | [Evaluation writer](src/phase6_evaluation.py) | [Controlled correction](docs/phase-6/phase-6-report.md) |
+| Why keep the official forecast? | [Held-out evaluation](src/phase5_final.py) | [Model comparison](docs/phase-5/phase-5-report.md) |
 
-기존 EC2 결과를 기반으로 만든 [두 시연의 결과표와 발표 순서](docs/phase-9/demo-and-interview.md)에서 검증 내용을 함께 볼 수 있습니다.
+## Verify the replay in PostgreSQL
 
-- **Windows 빠른 시작.** 별도 패키지 설치 없이 작은 입력으로 수집 테스트 3개를 실행할 수 있습니다. [실행 방법과 예상 출력](docs/phase-9/reproduce-on-windows.md#빠른-시작)
-- **실패한 날짜만 복구.** 7일치 백필에서 하루를 실패시킨 뒤 해당 날짜만 다시 처리했습니다. 날짜별 완료 상태와 시간 수를 DB에서 확인했습니다. [7일 부분 복구 결과](docs/phase-4/linux-replay-lab.md#부분-복구-실제-결과)
-- **하루치 통합 시연.** 2026년 1월 15일의 보관 원본을 적재하고, dbt 검사 뒤 공식 예보를 저장해 실측과 비교했습니다. EC2에서는 두 DAG가 성공했고 재실행 전후 저장 건수가 유지됐습니다. Windows 로컬 로그에서는 재실행 신규 예측·평가가 각각 0행이었습니다. **650.65 MW는 해당 하루의 MAE**입니다. [실행 순서](docs/phase-8/execution-plan.md#83-사용자-ec2-시연-절차) · [확인 결과](docs/phase-8/execution-plan.md#83-ec2-시연-결과)
-- **모델 평가 재현.** 고정된 학습·평가 추출과 기록된 Python 의존성을 사용합니다. 전체 통합 시연에는 해당 날짜의 보관 원본과 PostgreSQL·dbt 실행 환경이 필요합니다. [모델 실행 절차](docs/phase-5/execution-plan.md#54-최종-평가-실행)
+The [integration test](tests/integration/test_postgres_replay.py) runs the same forecast and evaluation writers used by the replay against 24 synthetic hours. It checks that the first write adds 24 predictions and 24 scores, an identical replay adds zero, and a revised actual changes the first hour’s error from 20 MW to 5 MW while both scores remain queryable. The test rolls back its transaction on exit.
 
-공식 예보의 가용성은 일반일에 시장 일정을 근거로 판단했고, 과거 실측에는 관측 종료 후 48시간 대기 가정을 적용했습니다. 통합 시연은 과거 하루의 재현입니다. 상시 운영과 실제 시연 청구액은 확인 범위에 포함되지 않았습니다. [48시간 가정과 평가 경계](docs/MODEL_METHODOLOGY.md#날짜순-분할과-학습-경계) · [시연 범위](docs/phase-8/phase-8-report.md)
+To run locally, use Python 3.13 with [the test dependencies](requirements-test.txt) installed. Point the standard PostgreSQL connection variables (`PGHOST`, `PGPORT`, `PGUSER` and your usual authentication) at a disposable PostgreSQL 16 instance and set `PGDATABASE` to an empty database named `power_replay_test`. Run from the repository root.
+
+```sh
+python -m unittest discover -s tests/integration -v
+```
+
+The [GitHub Actions workflow](.github/workflows/verify-replay.yml) provisions this database and runs the unit and integration suites on pull requests, pushes to main, or manual dispatch.
+
+## Quick start on Windows
+
+From the repository root with Python installed, run the three archive-collection tests using local fixtures and simulated responses.
+
+```powershell
+python -m venv --without-pip .local/quickstart-venv
+& .local/quickstart-venv/Scripts/python.exe -E -s -B -m unittest discover -s tests -p 'test_collect_sample.py' -v
+```
+
+Expected output ends with `Ran 3 tests` and `OK`. The tests cover archive corruption, missing collection records and reuse after a timeout. The historical replay requires separate archived files and the frozen model extract. See the [Windows guide](docs/phase-9/reproduce-on-windows.md) for the full 23-test suite and its dependencies.
