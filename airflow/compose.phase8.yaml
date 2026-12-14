@@ -1,0 +1,21 @@
+x-demo-dag: &demo-dag
+  - ${GRID_PHASE8_PROJECT:?Set GRID_PHASE8_PROJECT}/airflow/phase8-dags:/opt/airflow/dags:ro
+
+services:
+  airflow-api:
+    volumes: *demo-dag
+  airflow-dag-processor:
+    volumes: *demo-dag
+  airflow-scheduler:
+    image: grid-phase4-airflow:3.3.1
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: grid_phase8_runner
+      PGDATABASE: grid_phase8_demo
+      PGPASSWORD: ${GRID_PHASE8_PASSWORD:?Set GRID_PHASE8_PASSWORD}
+      DBT_ENV_SECRET_PGPASSWORD: ${GRID_PHASE8_PASSWORD:?Set GRID_PHASE8_PASSWORD}
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ${GRID_PHASE8_PROJECT:?Set GRID_PHASE8_PROJECT}/airflow/phase8-dags:/opt/airflow/dags:ro
+      - ${GRID_PHASE8_PROJECT:?Set GRID_PHASE8_PROJECT}:/opt/grid-phase8:ro

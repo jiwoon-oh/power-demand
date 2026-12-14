@@ -1,0 +1,11 @@
+version: 2
+
+sources:
+  - name: phase3_raw
+    schema: phase3_raw
+    tables:
+      - name: operating_day
+      - name: iso_chart
+      - name: iso_forecast_availability
+      - name: iso_actual_availability
+      - name: gfs_temperature

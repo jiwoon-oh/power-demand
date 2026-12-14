@@ -1,0 +1,12 @@
+grid_intelligence:
+  target: sample
+  outputs:
+    sample:
+      type: postgres
+      host: "{{ env_var('PGHOST', '127.0.0.1') }}"
+      port: "{{ env_var('PGPORT', '5432') | int }}"
+      user: "{{ env_var('PGUSER') }}"
+      password: "{{ env_var('DBT_ENV_SECRET_PGPASSWORD') }}"
+      dbname: "{{ env_var('PGDATABASE') }}"
+      schema: phase3_sample
+      threads: 1

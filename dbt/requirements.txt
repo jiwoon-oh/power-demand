@@ -1,0 +1,5 @@
+dbt-core==1.11.17
+dbt-postgres==1.11.0
+eccodes==2.50.1
+psycopg2-binary==2.9.13
+tzdata==2026.6

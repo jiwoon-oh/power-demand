@@ -1,0 +1,10 @@
+services:
+  airflow-scheduler:
+    environment:
+      GRID_PHASE4_DECEMBER_ARCHIVE: /opt/grid/december-archive
+    volumes:
+      - type: bind
+        source: /srv/grid-intelligence/raw/phase4-pilot
+        target: /opt/grid/december-archive
+        bind:
+          create_host_path: false

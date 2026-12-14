@@ -1,0 +1,208 @@
+version: 2
+
+unit_tests:
+  - name: training_labels_enforce_cutoff_and_keep_earlier_versions
+    model: training_labels
+    given:
+      - input: ref('training_cutoffs')
+        format: sql
+        rows: |
+          select split_name, cutoff::timestamptz as training_cutoff_utc
+          from (values ('early', '2025-01-04 05:59:59+00'), ('boundary', '2025-01-04 06:00:00+00'),
+              ('later', '2025-01-04 12:00:00+00')) as splits(split_name, cutoff)
+      - input: ref('forecast_inputs')
+        format: sql
+        rows: |
+          select 'ISO-NE'::text as region, date '2025-01-02' as operating_date,
+              timestamptz '2025-01-01 17:00+00' as forecast_origin, target_time_utc,
+              target_time_utc + interval '1 hour' as interval_end_utc,
+              case when slot <> 3 then numeric '100' end as official_forecast_mw, 'official'::text as official_raw_sha256,
+              case when slot = 3 then 'missing_forecast' else 'selected' end as forecast_status,
+              case when slot = 4 then 'missing_or_ineligible_weather' else 'selected' end as weather_status
+          from generate_series(0, 6) as slots(slot)
+          cross join lateral (select timestamptz '2025-01-02 05:00+00' + make_interval(hours => slot) as target_time_utc) as hours
+      - input: ref('int_iso_ne_actual_hourly')
+        format: sql
+        rows: |
+          select 'ISO-NE'::text as region, date '2025-01-02' as operating_date,
+              timestamptz '2025-01-02 05:00+00' + make_interval(hours => slot) as target_time_utc,
+              raw_sha256, amount::numeric as actual_mw, case when raw_sha256 = 'incomplete' then 11 else 12 end::bigint as slot_count,
+              case when raw_sha256 = 'incomplete' then 'incomplete_actual' else 'complete' end as actual_status,
+              case when raw_sha256 = 'unknown_correction' then array[129,131]::numeric[] || array_fill(130::numeric, array[10])
+                  when raw_sha256 <> 'incomplete' then array_fill(amount::numeric, array[12]) end as slot_mw
+          from (values (0, 'original', 110), (0, 'z_original_copy', 110), (0, 'correction', 190),
+              (1, 'late', 120), (1, 'late_copy', 120), (2, 'provisional', 130), (2, 'unknown_correction', 130), (3, 'provisional', 105),
+              (4, 'provisional', 111), (4, 'unverified_copy', 111), (6, 'original', 125), (6, 'incomplete', null)) as versions(slot, raw_sha256, amount)
+      - input: source('phase3_raw', 'iso_actual_availability')
+        format: sql
+        rows: |
+          select date '2025-01-02' as operating_date, timestamptz '2025-01-02 05:00+00' + make_interval(hours => slot) as target_time_utc,
+              raw_sha256, published_at::timestamptz, basis, 'test'::text as evidence_ref
+          from (values (0, 'original', '2025-01-02 06:30+00', 'published'), (0, 'z_original_copy', '2025-01-02 06:30+00', 'published'),
+              (0, 'correction', '2025-01-04 08:00+00', 'published'),
+              (1, 'late', '2025-01-04 12:00:01+00', 'published'), (2, 'provisional', null, 'assumed_48h'),
+              (3, 'provisional', null, 'assumed_48h'), (4, 'provisional', null, 'assumed_48h'),
+              (6, 'original', '2025-01-02 12:30+00', 'published'),
+              (6, 'incomplete', '2025-01-04 12:00+00', 'published')) as versions(slot, raw_sha256, published_at, basis)
+    expect:
+      rows:
+        - {split_name: early, target_time_utc: '2025-01-02 05:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: early, target_time_utc: '2025-01-02 06:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: early, target_time_utc: '2025-01-02 07:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: early, target_time_utc: '2025-01-02 08:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: early, target_time_utc: '2025-01-02 09:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: early, target_time_utc: '2025-01-02 10:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: missing_or_incomplete_actual, residual_mw: null, is_common_training_row: false}
+        - {split_name: early, target_time_utc: '2025-01-02 11:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: boundary, target_time_utc: '2025-01-02 05:00:00+00', actual_raw_sha256: original, actual_availability_basis: published, actual_status: selected, residual_mw: 10, is_common_training_row: true}
+        - {split_name: boundary, target_time_utc: '2025-01-02 06:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: boundary, target_time_utc: '2025-01-02 07:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: boundary, target_time_utc: '2025-01-02 08:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: boundary, target_time_utc: '2025-01-02 09:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: boundary, target_time_utc: '2025-01-02 10:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: missing_or_incomplete_actual, residual_mw: null, is_common_training_row: false}
+        - {split_name: boundary, target_time_utc: '2025-01-02 11:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: before_minimum_wait, residual_mw: null, is_common_training_row: false}
+        - {split_name: later, target_time_utc: '2025-01-02 05:00:00+00', actual_raw_sha256: correction, actual_availability_basis: published, actual_status: selected, residual_mw: 90, is_common_training_row: true}
+        - {split_name: later, target_time_utc: '2025-01-02 06:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: actual_after_cutoff, residual_mw: null, is_common_training_row: false}
+        - {split_name: later, target_time_utc: '2025-01-02 07:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: ambiguous_actual, residual_mw: null, is_common_training_row: false}
+        - {split_name: later, target_time_utc: '2025-01-02 08:00:00+00', actual_raw_sha256: provisional, actual_availability_basis: assumed_48h, actual_status: selected, residual_mw: null, is_common_training_row: false}
+        - {split_name: later, target_time_utc: '2025-01-02 09:00:00+00', actual_raw_sha256: provisional, actual_availability_basis: assumed_48h, actual_status: selected, residual_mw: 11, is_common_training_row: false}
+        - {split_name: later, target_time_utc: '2025-01-02 10:00:00+00', actual_raw_sha256: null, actual_availability_basis: null, actual_status: missing_or_incomplete_actual, residual_mw: null, is_common_training_row: false}
+        - {split_name: later, target_time_utc: '2025-01-02 11:00:00+00', actual_raw_sha256: incomplete, actual_availability_basis: published, actual_status: missing_or_incomplete_actual, residual_mw: null, is_common_training_row: false}
+
+  - name: spring_day_uses_23_utc_hours_and_previous_local_noon
+    model: operating_hours
+    given:
+      - input: source('phase3_raw', 'operating_day')
+        rows:
+          - {operating_date: '2025-03-09'}
+    expect:
+      format: sql
+      rows: |
+        select 'ISO-NE'::text as region, date '2025-03-09' as operating_date,
+            target_time_utc, target_time_utc + interval '1 hour' as interval_end_utc,
+            timestamp '2025-03-09 00:00' + make_interval(hours => slot + (slot >= 2)::int) as target_time_local,
+            timestamptz '2025-03-08 17:00+00' as forecast_origin
+        from generate_series(0, 22) as slots(slot)
+        cross join lateral (select timestamptz '2025-03-09 05:00+00' + make_interval(hours => slot) as target_time_utc) as hours
+
+  - name: hourly_actual_keeps_versions_and_rejects_invalid_slots
+    model: int_iso_ne_actual_hourly
+    given:
+      - input: ref('operating_hours')
+        rows:
+          - {region: ISO-NE, operating_date: '2025-01-02', target_time_utc: '2025-01-02 05:00:00+00', interval_end_utc: '2025-01-02 06:00:00+00'}
+      - input: source('phase3_raw', 'iso_chart')
+        rows:
+          - {operating_date: '2025-01-02', raw_sha256: original}
+          - {operating_date: '2025-01-02', raw_sha256: correction}
+          - {operating_date: '2025-01-02', raw_sha256: missing}
+          - {operating_date: '2025-01-02', raw_sha256: duplicate}
+          - {operating_date: '2025-01-02', raw_sha256: off_grid}
+          - {operating_date: '2025-01-02', raw_sha256: null_value}
+          - {operating_date: '2025-01-02', raw_sha256: empty}
+      - input: ref('stg_iso_ne_actual')
+        format: sql
+        rows: |
+          select 'ISO-NE'::text as region, date '2025-01-02' as operating_date, raw_sha256,
+              timestamptz '2025-01-02 05:00+00' + make_interval(mins => minute) as interval_start_utc,
+              case when raw_sha256 <> 'null_value' or minute <> 55 then (base_mw + minute / 5)::numeric end as actual_mw
+          from (values ('original', 100, 55), ('correction', 200, 55), ('missing', 100, 50),
+              ('duplicate', 100, 50), ('off_grid', 100, 50), ('null_value', 100, 55)) as versions(raw_sha256, base_mw, last_minute)
+          cross join lateral generate_series(0, last_minute, 5) as slots(minute)
+          union all
+          select 'ISO-NE', date '2025-01-02', 'duplicate', timestamptz '2025-01-02 05:50+00', 110
+          union all
+          select 'ISO-NE', date '2025-01-02', 'off_grid', timestamptz '2025-01-02 05:56+00', 111
+          union all
+          select 'ISO-NE', date '2025-01-02', 'original', timestamptz '2025-01-02 06:00+00', 999
+    expect:
+      rows:
+        - {raw_sha256: original, slot_count: 12, distinct_slot_count: 12, valid_slot_count: 12, actual_mw: '105.5000000000000000', actual_status: complete}
+        - {raw_sha256: correction, slot_count: 12, distinct_slot_count: 12, valid_slot_count: 12, actual_mw: '205.5000000000000000', actual_status: complete}
+        - {raw_sha256: missing, slot_count: 11, distinct_slot_count: 11, valid_slot_count: 11, actual_mw: null, actual_status: incomplete_actual}
+        - {raw_sha256: duplicate, slot_count: 12, distinct_slot_count: 11, valid_slot_count: 12, actual_mw: null, actual_status: incomplete_actual}
+        - {raw_sha256: off_grid, slot_count: 12, distinct_slot_count: 12, valid_slot_count: 11, actual_mw: null, actual_status: incomplete_actual}
+        - {raw_sha256: null_value, slot_count: 12, distinct_slot_count: 12, valid_slot_count: 11, actual_mw: null, actual_status: incomplete_actual}
+        - {raw_sha256: empty, slot_count: 0, distinct_slot_count: 0, valid_slot_count: 0, actual_mw: null, actual_status: incomplete_actual}
+
+  - name: iso_forecast_uses_only_verified_versions_by_cutoff
+    model: int_iso_ne_forecast_asof
+    given:
+      - input: ref('operating_hours')
+        format: sql
+        rows: |
+          select 'ISO-NE'::text as region, date '2025-01-02' as operating_date,
+              timestamptz '2025-01-01 17:00+00' as forecast_origin, target_time_utc
+          from generate_series(timestamptz '2025-01-02 05:00+00', timestamptz '2025-01-02 13:00+00', interval '1 hour') as hours(target_time_utc)
+      - input: ref('stg_iso_ne_prior_day')
+        format: sql
+        rows: |
+          select 'ISO-NE'::text as region, date '2025-01-02' as operating_date,
+              ('2025-01-02 ' || target_hour || ':00+00')::timestamptz as target_time_utc, raw_sha256, forecast_mw::numeric
+          from (values ('05', 'early', 100), ('05', 'late', 999), ('05', 'created_only', 888),
+              ('06', 'late', 999), ('07', 'created_only', 888), ('08', 'scheduled', 130), ('08', 'unverified_copy', 130),
+              ('08', 'later_schedule_bound', 130),
+              ('09', 'tie_a', 140), ('09', 'tie_b', 141), ('11', 'scheduled', 150),
+              ('11', 'created_only', 888), ('12', 'original', 150), ('12', 'intermediate', 160), ('12', 'reissue', 150),
+              ('12', 'reissue_copy', 150), ('13', 'scheduled', 150), ('13', 'late', 160),
+              ('13', 'late_copy', 160)) as versions(target_hour, raw_sha256, forecast_mw)
+      - input: source('phase3_raw', 'iso_forecast_availability')
+        format: sql
+        rows: |
+          select date '2025-01-02' as operating_date, ('2025-01-02 ' || target_hour || ':00+00')::timestamptz as target_time_utc,
+              raw_sha256, ('2025-01-01 ' || publication || '+00')::timestamptz as available_by, basis, 'test'::text as evidence_ref
+          from (values ('05', 'early', '17:00:00', 'published'), ('05', 'late', '17:00:01', 'published'),
+              ('06', 'late', '17:00:01', 'published'), ('08', 'scheduled', '15:30:00', 'schedule_bound'),
+              ('08', 'later_schedule_bound', '16:00:00', 'schedule_bound'),
+              ('09', 'tie_a', '16:00:00', 'published'), ('09', 'tie_b', '16:00:00', 'published'),
+              ('11', 'scheduled', '15:30:00', 'schedule_bound'), ('12', 'original', '15:00:00', 'published'),
+              ('12', 'intermediate', '16:00:00', 'published'), ('12', 'reissue', '16:59:00', 'published'),
+              ('12', 'reissue_copy', '16:59:00', 'published'), ('13', 'scheduled', '15:30:00', 'schedule_bound'),
+              ('13', 'late', '17:00:01', 'published')) as versions(target_hour, raw_sha256, publication, basis)
+    expect:
+      rows:
+        - {target_time_utc: '2025-01-02 05:00:00+00', official_raw_sha256: early, official_forecast_mw: 100, forecast_status: selected}
+        - {target_time_utc: '2025-01-02 06:00:00+00', official_raw_sha256: null, official_forecast_mw: null, forecast_status: forecast_after_cutoff}
+        - {target_time_utc: '2025-01-02 07:00:00+00', official_raw_sha256: null, official_forecast_mw: null, forecast_status: unverified_forecast_availability}
+        - {target_time_utc: '2025-01-02 08:00:00+00', official_raw_sha256: scheduled, official_forecast_mw: 130, forecast_status: selected}
+        - {target_time_utc: '2025-01-02 09:00:00+00', official_raw_sha256: null, official_forecast_mw: null, forecast_status: ambiguous_forecast}
+        - {target_time_utc: '2025-01-02 10:00:00+00', official_raw_sha256: null, official_forecast_mw: null, forecast_status: missing_forecast}
+        - {target_time_utc: '2025-01-02 11:00:00+00', official_raw_sha256: null, official_forecast_mw: null, forecast_status: unverified_forecast_availability}
+        - {target_time_utc: '2025-01-02 12:00:00+00', official_raw_sha256: reissue, official_forecast_mw: 150, forecast_status: selected}
+        - {target_time_utc: '2025-01-02 13:00:00+00', official_raw_sha256: scheduled, official_forecast_mw: 150, forecast_status: selected}
+
+  - name: gfs_uses_only_complete_eligible_06z_versions
+    model: int_gfs_asof
+    given:
+      - input: ref('operating_hours')
+        format: sql
+        rows: |
+          select 'ISO-NE'::text as region, date '2025-01-02' as operating_date,
+              timestamptz '2025-01-01 17:00+00' as forecast_origin, target_time_utc
+          from generate_series(timestamptz '2025-01-02 05:00+00', timestamptz '2025-01-02 07:00+00', interval '1 hour') as hours(target_time_utc)
+      - input: ref('stg_gfs_temperature')
+        format: sql
+        rows: |
+          select date '2025-01-02' as operating_date, ('2025-01-02 ' || target_hour || ':00+00')::timestamptz as target_time_utc,
+              ('2025-01-01 ' || run_hour || ':00+00')::timestamptz as run_initialized_at,
+              location, (base_temperature + offset_c)::numeric as temperature_c,
+              ('2025-01-01 ' || grib_at || '+00')::timestamptz as grib_modified_at,
+              ('2025-01-01 ' || index_at || '+00')::timestamptz as index_modified_at,
+              ('2025-01-01 ' || greatest(grib_at, index_at) || '+00')::timestamptz as archive_evidence_at,
+              listing_sha256, 'index'::text as index_sha256, version as grib_sha256
+          from (values ('05', 'eligible', '06', '12:00:00', '13:00:00', 10),
+              ('05', 'eligible_later_copy', '06', '13:00:00', '14:00:00', 10),
+              ('05', 'late_index', '06', '16:00:00', '17:00:01', 20),
+              ('05', 'pre_run_index', '06', '16:00:00', '05:00:00', 30),
+              ('05', 'later_run', '18', '18:01:00', '18:01:00', 40),
+              ('06', 'two_cities', '06', '15:00:00', '16:00:00', 50),
+              ('06', 'one_city', '06', '15:00:00', '16:00:00', 60), ('07', 'tie_a', '06', '12:00:00', '13:00:00', 10),
+              ('07', 'tie_b', '06', '12:00:00', '13:00:00', 20)) as versions(target_hour, version, run_hour, grib_at, index_at, base_temperature)
+          cross join (values ('Boston', 1), ('Hartford', 2), ('Burlington', 3)) as cities(location, offset_c)
+          cross join (values ('listing'), ('listing_copy')) as listings(listing_sha256)
+          where (version <> 'two_cities' or location <> 'Burlington') and (version <> 'one_city' or location = 'Burlington')
+              and (listing_sha256 = 'listing' or version = 'eligible')
+    expect:
+      rows:
+        - {target_time_utc: '2025-01-02 05:00:00+00', gfs_grib_sha256: eligible, gfs_listing_sha256: listing, boston_temperature_c: 11, hartford_temperature_c: 12, burlington_temperature_c: 13, weather_status: selected}
+        - {target_time_utc: '2025-01-02 06:00:00+00', gfs_grib_sha256: null, gfs_listing_sha256: null, boston_temperature_c: null, hartford_temperature_c: null, burlington_temperature_c: null, weather_status: missing_or_ineligible_weather}
+        - {target_time_utc: '2025-01-02 07:00:00+00', gfs_grib_sha256: null, gfs_listing_sha256: null, boston_temperature_c: null, hartford_temperature_c: null, burlington_temperature_c: null, weather_status: ambiguous_weather}

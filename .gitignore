@@ -1,0 +1,15 @@
+# Local configuration, private links, and credentials
+.env
+.env.*
+!.env.example
+.local/
+.ssh/
+*.pem
+*.ppk
+*.key
+id_rsa
+id_ed25519
+ec2
+
+# Python bytecode
+__pycache__/

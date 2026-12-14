@@ -1,0 +1,28 @@
+x-project-dags: &project-dags
+  - ${GRID_PHASE4_PROJECT:?Set GRID_PHASE4_PROJECT}/airflow/dags:/opt/airflow/dags:ro
+
+services:
+  airflow-api:
+    volumes: *project-dags
+  airflow-dag-processor:
+    volumes: *project-dags
+  airflow-scheduler:
+    image: grid-phase4-airflow:3.3.1
+    build:
+      context: ${GRID_PHASE4_PROJECT:?Set GRID_PHASE4_PROJECT}
+      dockerfile: airflow/Dockerfile.phase4
+    environment:
+      GRID_PROJECT_DIR: /opt/grid-project
+      GRID_REPLAY_PYTHON: /opt/grid-venv/bin/python
+      GRID_PHASE1_ARCHIVE: ${GRID_PHASE4_REPLAY_PATH:-/opt/grid-phase1}
+      PYTHONDONTWRITEBYTECODE: "1"
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: grid_project
+      PGDATABASE: grid_phase4_replay
+      PGPASSWORD: ${PROJECT_DB_PASSWORD:?Set PROJECT_DB_PASSWORD in the existing Phase 2 .env}
+      DBT_ENV_SECRET_PGPASSWORD: ${PROJECT_DB_PASSWORD:?Set PROJECT_DB_PASSWORD in the existing Phase 2 .env}
+    volumes:
+      - ${GRID_PHASE4_PROJECT:?Set GRID_PHASE4_PROJECT}/airflow/dags:/opt/airflow/dags:ro
+      - ${GRID_PHASE4_PROJECT:?Set GRID_PHASE4_PROJECT}:/opt/grid-project:ro
+      - ${GRID_PHASE4_ARCHIVE:?Set GRID_PHASE4_ARCHIVE}:/opt/grid-phase1:ro

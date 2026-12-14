@@ -1,0 +1,12 @@
+version: 2
+
+models:
+  - name: operating_hours
+    columns:
+      - name: target_time_utc
+        data_tests:
+          - not_null
+          - unique
+      - name: forecast_origin
+        data_tests:
+          - not_null
