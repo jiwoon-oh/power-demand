@@ -4,6 +4,9 @@
 !.env.example
 .local/
 .ssh/
+ui-passwords.json
+.grid-phase8-db-password
+**/.aws/credentials
 *.pem
 *.ppk
 *.key

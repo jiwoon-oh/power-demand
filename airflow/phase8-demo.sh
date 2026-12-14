@@ -41,8 +41,13 @@ compose() {
 
 case "$action" in
     up)
+        base_image=$(compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["airflow-api"]["image"])')
+        if [[ "$base_image" != apache/airflow:3.4.1 ]]; then
+            echo "Update the Phase 2 compose.yaml to the patched Airflow version before starting." >&2
+            exit 1
+        fi
         test -r /srv/grid-intelligence/raw/phase4-pilot/receipts/iso-ne-2026-01-15-chart.json
-        docker image inspect grid-phase4-airflow:3.3.1 >/dev/null
+        docker image inspect grid-phase4-airflow:3.4.1 >/dev/null
         compose config --quiet
         compose up -d --wait --wait-timeout 120 postgres
         compose exec -T -e GRID_PHASE8_PASSWORD postgres psql -X -q -v ON_ERROR_STOP=1 -U postgres -d postgres <<'SQL'

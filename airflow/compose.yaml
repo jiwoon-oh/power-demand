@@ -1,7 +1,7 @@
 name: grid-phase2
 
 x-airflow: &airflow
-  image: apache/airflow:3.3.1
+  image: apache/airflow:3.4.1
   user: "50000:0"
   environment:
     AIRFLOW__CORE__EXECUTOR: LocalExecutor

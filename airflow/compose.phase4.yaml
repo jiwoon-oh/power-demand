@@ -7,7 +7,7 @@ services:
   airflow-dag-processor:
     volumes: *project-dags
   airflow-scheduler:
-    image: grid-phase4-airflow:3.3.1
+    image: grid-phase4-airflow:3.4.1
     build:
       context: ${GRID_PHASE4_PROJECT:?Set GRID_PHASE4_PROJECT}
       dockerfile: airflow/Dockerfile.phase4

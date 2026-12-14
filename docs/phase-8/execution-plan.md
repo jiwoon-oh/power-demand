@@ -1,5 +1,7 @@
 # 하루치 통합 시연 · 공개 실행 기록
 
+다음 시연은 Airflow 3.4.1을 사용합니다. 기존 시연 수치는 3.3.1에서 측정했습니다. 업그레이드 전에 Airflow 메타데이터 DB를 백업하고, 기존 Phase 2 디렉터리의 `compose.yaml`을 갱신한 뒤 패치된 프로젝트 루트에서 `docker build --pull -f airflow/Dockerfile.phase4 -t grid-phase4-airflow:3.4.1 .`로 스케줄러 이미지를 다시 빌드합니다. 새 실습 패키지로 기동한 후 DB 마이그레이션, DAG 로딩, 하루치 재실행을 확인합니다.
+
 ## 원본부터 평가까지 연결하는 방법
 
 ```mermaid

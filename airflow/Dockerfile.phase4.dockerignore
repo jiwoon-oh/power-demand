@@ -1,0 +1,5 @@
+# Build needs only the dbt dependency list from the project.
+**
+!dbt/
+dbt/**
+!dbt/requirements.txt

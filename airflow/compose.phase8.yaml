@@ -7,7 +7,7 @@ services:
   airflow-dag-processor:
     volumes: *demo-dag
   airflow-scheduler:
-    image: grid-phase4-airflow:3.3.1
+    image: grid-phase4-airflow:3.4.1
     environment:
       PGHOST: postgres
       PGPORT: "5432"

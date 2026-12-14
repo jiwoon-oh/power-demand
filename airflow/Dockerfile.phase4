@@ -1,4 +1,4 @@
-FROM apache/airflow:3.3.1
+FROM apache/airflow:3.4.1
 
 USER root
 RUN install -d -o airflow -g 0 /opt/grid-venv

@@ -39,6 +39,16 @@ compose() {
 }
 
 case "$action" in
+    up|pilot-up|december-up|monthly-up)
+        base_image=$(compose config --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["airflow-api"]["image"])')
+        if [[ "$base_image" != apache/airflow:3.4.1 ]]; then
+            echo "Update the Phase 2 compose.yaml to the patched Airflow version before starting." >&2
+            exit 1
+        fi
+        ;;
+esac
+
+case "$action" in
     up|pilot-up|december-up)
         if [[ "$action" == december-up ]]; then
             if [[ ! -d "$december_archive" || ! -f "$december_compose" ]]; then
