@@ -50,7 +50,7 @@ python scripts/plot_forecast_monitor.py path/to/predictions.csv charts
 | Question | Implementation | Evidence |
 | --- | --- | --- |
 | Which data was available by noon? | [dbt SQL](dbt/models/forecast_inputs.sql) | [Data contract](docs/DATA_CONTRACT.md) |
-| How is a failed day recovered? | [Airflow DAG](airflow/dags/phase4_archive_replay.py) | [Seven-day recovery](docs/phase-4/linux-replay-lab.md#부분-복구-실제-결과) |
+| How is a failed day recovered? | [Airflow DAG](airflow/dags/phase4_archive_replay.py) | [Seven-day recovery](docs/phase-4/linux-replay-lab.md#partial-recovery-results) |
 | Does replay duplicate rows? | [Replay code](src/phase8_demo.py) | [Local and EC2 results](docs/phase-8/phase-8-report.md) |
 | What changes after a revised actual? | [Evaluation writer](src/phase6_evaluation.py) | [Controlled correction](docs/phase-6/phase-6-report.md) |
 | Why keep the official forecast? | [Held-out evaluation](src/phase5_final.py) | [Model comparison](docs/phase-5/phase-5-report.md) |

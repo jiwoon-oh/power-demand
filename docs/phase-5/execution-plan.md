@@ -1,13 +1,21 @@
-# 사계절 모델 평가 · 공개 실행 기록
+# Four-season model evaluation · public execution log
 
-## 5.4 최종 평가 실행
+English · [한국어](execution-plan.ko.md)
 
-고정된 PostgreSQL 학습·평가 표본을 읽기 전용으로 추출했습니다. Windows에서 동일한 시간과 실측으로 공식 예보와 보정 모델을 비교했습니다.
+<a name="54-최종-평가-실행"></a>
 
-## 5.4 실제 실행 결과
+## 5.4 Final evaluation procedure
 
-최종 학습 8,675시간, 평가 8,735시간에서 공식 예보 MAE 309.35 MW, 기온 포함 Ridge 323.42 MW였습니다. 7일 블록 재표집 95% 구간은 +5.98~+20.41 MW였고 공식 예보를 유지했습니다. [Phase 5 보고서](phase-5-report.md)
+The frozen PostgreSQL training and evaluation sample was exported read-only. Windows Python compared the official forecast and the correction candidates on the same hours and actuals.
 
-## Phase 5 후속 탐색
+<a name="54-실제-실행-결과"></a>
 
-최종 평가를 마친 뒤 같은 기간에 기상 포함 트리 부스팅을 탐색했습니다. MAE는 312.46 MW였습니다. [후속 실험](phase-5-report.md#후속-실험에서-확인한-비선형-보정과-계절별-오차)
+## 5.4 Final evaluation results
+
+Final training covered 8,675 hours and the final test covered 8,735. The official forecast MAE was 309.35 MW, and weather Ridge reached 323.42 MW. The paired 95% interval from seven-day block resampling was +5.98 to +20.41 MW. The official forecast was retained. [Phase 5 report](phase-5-report.md)
+
+<a name="phase-5-후속-탐색"></a>
+
+## Phase 5 follow-up exploration
+
+After the final evaluation, a tree-boosting correction with forecast temperature was tested over the same period. Its MAE was 312.46 MW. [Follow-up experiment](phase-5-report.md#exploratory-tree-boosting)

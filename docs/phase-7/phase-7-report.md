@@ -1,26 +1,34 @@
-# Phase 7 · 장애를 발견하고 필요한 구간만 복구하기
+# Phase 7 · Failure detection and targeted recovery
 
-**Phase 7의 로컬 검증을 마쳤습니다.** 수집·예측이 실패했을 때 불완전한 결과가 저장되는지, 정상 입력으로 복구할 때 다른 날짜에 영향이 생기는지 확인했습니다. 실패 이유와 복구 결과를 PostgreSQL에서 함께 조회할 수 있도록 실험기를 보완했습니다. 실행 절차와 SQL 조회 예제
+English · [한국어](phase-7-report.ko.md)
 
-## 무엇을 시험했나요?
+**Local verification is complete.** Controlled collection and forecast failures tested whether incomplete results could reach storage and whether recovery affected a different operating date. Failure reasons and recovered results can be queried together in PostgreSQL.
 
-1월 15일의 실제 전력 자료를 실험 대상으로 삼고, 1월 16일은 비교 대상으로 먼저 저장했습니다. 시간 초과는 모의 응답으로, 예보 누락과 늦은 공개는 고정 입력의 사본으로 재현했습니다. 저장 실패는 예측을 넣은 직후 커밋 전에 발생시켜, 롤백 뒤 DB에 무엇이 남는지 봤습니다.
+<a name="무엇을-시험했나요"></a>
 
-| 실험 | 결과 |
+## Failure cases
+
+January 15 used recorded power data. January 16 was stored first as a control. Mock responses injected timeouts, copies of frozen inputs simulated missing and late forecasts, and a failure immediately before commit tested rollback.
+
+| Experiment | Result |
 | --- | --- |
-| 첫 수집 요청 시간 초과 | 두 번째 요청 성공. 원본·수집 영수증 각 1건. 이후 보관본 재사용. |
-| 수집 시간 초과 지속 | 두 번 실패한 뒤 종료. 원본·수집 영수증 0건. |
-| 공식 예보 한 시간 누락 또는 전날 정오 1초 후 공개 | 해당 날짜의 예측을 보류했습니다. 정상 입력을 복원하면 24시간 전부 저장됐습니다. |
-| 예측을 저장하고 커밋하기 직전에 실패 | 해당 실행의 예측은 0행이었습니다. 정상 재실행에서 24행을 복구했습니다. |
+| First collection request timed out | The second request succeeded. One source object and one receipt were stored. A later run reused the archive. |
+| Persistent collection timeout | The run stopped after two failures. No source object or receipt was stored. |
+| One missing official forecast or release one second after noon | Forecasting for the date was held. Restoring valid inputs saved all 24 hours. |
+| Failure just before commit | The failed run stored no forecast rows. A valid rerun restored 24 rows. |
 
-예보 관련 세 사례 모두 복구 결과가 정상 기준선과 일치했고, 다시 실행했을 때 신규 행은 0개였습니다. 1월 16일의 비교 결과도 유지됐습니다. Claude Code는 보완 전 다섯 사례를 독립적으로 재현했고, 커밋 전에 DB 연결을 끊는 추가 반례에서도 부분 결과가 남지 않는 것을 확인했습니다. 로컬 실험 결과 · 독립 재현 인계
+All three forecast-related recoveries matched the healthy baseline and inserted zero rows on repeat. January 16 remained unchanged. An independent reproduction covered the five cases and also found no partial results after disconnecting PostgreSQL before commit.
 
-## 마감 검증에서 무엇을 확인했나요?
+<a name="마감-검증에서-무엇을-확인했나요"></a>
 
-예측 저장이 실패하면 롤백이 끝난 뒤 실패 기록을 별도로 저장합니다. 이후 정상 예측을 저장할 때 그 실행과 복구 시각을 같은 트랜잭션에서 실패 기록에 연결합니다. 세 사례에서 각각 실패 기록 한 건으로 복구된 예측 24시간을 조회했고, 재실행해도 원래 실패·복구 시각과 연결이 유지됐습니다.
+## Final verification
 
-수집 로그는 시도마다 별도로 저장했습니다. 로그를 합산한 실패 건수는 일시 실패 사례 **1건**, 재시도 소진 사례 **2건**으로 실제 횟수와 일치했습니다. 전체 단위 테스트 **22개**가 통과했습니다. 실패와 복구 이력 조회
+After a failed save rolls back, the runner records the failure separately. A successful rerun links that failure to the recovered run and recovery time in the transaction that saves the results. Each of the three cases linked one failure to 24 recovered forecasts and retained the original linkage on repeat.
 
-## 다음 단계
+Collection logs recorded each attempt. Aggregate failures matched the injected counts: **one** transient failure and **two** exhausted retries. All **22** unit tests passed.
 
-새 실패·복구 이력은 Windows의 격리 PostgreSQL에서 검증했습니다. Airflow에서 실패 구간만 백필하는 동작은 Phase 4에서 확인했습니다. Phase 8에서는 기존 EC2를 활용해 원본에서 예측·평가까지 이어지는 시연 범위와 측정할 운영 지표를 정합니다. 운영 Airflow 재시도 정책과 대체 예보의 성능은 이번 로컬 결과의 범위 밖입니다. [Phase 4 원격 검증](../phase-4/linux-replay-lab.md#부분-복구-실제-결과) · 통합 실행 완료 기준
+<a name="다음-단계"></a>
+
+## Scope and next steps
+
+The new failure/recovery records were verified in isolated PostgreSQL on Windows. Phase 4 verified targeted Airflow backfill on EC2, and Phase 8 demonstrated the integrated replay. Production retry policy and fallback forecast performance were outside this experiment. [EC2 partial recovery](../phase-4/linux-replay-lab.md#partial-recovery-results)

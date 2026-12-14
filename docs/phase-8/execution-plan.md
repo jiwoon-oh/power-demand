@@ -1,63 +1,77 @@
-# 하루치 통합 시연 · 공개 실행 기록
+# One-day integrated replay · public execution log
 
-다음 시연은 Airflow 3.4.1을 사용합니다. 기존 시연 수치는 3.3.1에서 측정했습니다. 업그레이드 전에 Airflow 메타데이터 DB를 백업하고, 기존 Phase 2 디렉터리의 `compose.yaml`을 갱신한 뒤 패치된 프로젝트 루트에서 `docker build --pull -f airflow/Dockerfile.phase4 -t grid-phase4-airflow:3.4.1 .`로 스케줄러 이미지를 다시 빌드합니다. 새 실습 패키지로 기동한 후 DB 마이그레이션, DAG 로딩, 하루치 재실행을 확인합니다.
+English · [한국어](execution-plan.ko.md)
 
-## 원본부터 평가까지 연결하는 방법
+The next replay uses Airflow 3.4.1. The results below were measured with 3.3.1. Before upgrading, back up the Airflow metadata database, update `compose.yaml` in the original Phase 2 directory, and rebuild the scheduler image from the patched project root with `docker build --pull -f airflow/Dockerfile.phase4 -t grid-phase4-airflow:3.4.1 .`. Start with the updated replay package, then verify migration, DAG loading and a one-day replay.
+
+<a name="원본부터-평가까지-연결하는-방법"></a>
+
+## Source to evaluation
 
 ```mermaid
 flowchart LR
-    A["EBS에 보관한 ISO-NE·NOAA 원본"] --> B["하루치 수집 기록·체크섬 대조"]
-    B --> C["격리 PostgreSQL 적재"]
-    C --> D["dbt 시간·가용성 검증"]
-    D --> E["공식 예보 24시간으로 예측 저장"]
-    D --> F["평가 기준 시각의 실측 24시간"]
-    E --> G["시간별 오차·MAE 저장"]
+    A["ISO-NE and NOAA artifacts on EBS"] --> B["Verify receipts and checksums"]
+    B --> C["Load isolated PostgreSQL"]
+    C --> D["dbt time and availability checks"]
+    D --> E["Store 24 official forecasts"]
+    D --> F["Select 24 actuals at the evaluation cutoff"]
+    E --> G["Store hourly errors and MAE"]
     F --> G
-    H["Airflow 수동 실행"] -.-> B
+    H["Manual Airflow run"] -.-> B
 ```
 
-Phase 4 DAG는 적재와 dbt 변환까지 실행하고, Phase 6의 CLI는 기존 고정 추출을 읽습니다. 8.2에서 **이번 실행의 dbt 결과가 예측·평가까지 이어지도록** 연결했습니다.
+The Phase 4 DAG loads and transforms data, and the Phase 6 CLI reads a frozen export. Phase 8.2 connected fresh dbt results from the current run to the prediction and evaluation writers.
 
-1. **원본 준비와 적재.** 기존 EBS 보관소에서 해당 운영일의 원본과 수집 기록을 읽습니다. 체크섬을 대조한 뒤 시연 전용 `grid_phase8_demo` DB에 기존 로더로 적재합니다. Phase 4의 공개 근거와 실측 버전도 15일분만 반입해 원본 버전과 연결합니다. [Phase 4 원격 백필 결과](../phase-4/linux-replay-lab.md#24개월-실행-결과와-11월-복구)
-2. **변환과 품질 확인.** dbt에서 공식 예보·세 도시 기온·완전한 시간별 실측이 동일한 UTC 키 24개에 연결되는지 확인합니다. 예보와 기온은 결정 시각, 실측은 평가 기준 시각으로 각각 가용성을 검사합니다. 누락·중복·가용성 위반·버전 불일치를 만나면 중단하고 해당 단계와 이유를 기록합니다.
-3. **예측과 평가.** 이번 실행의 검증된 공식 예보로 기존 Phase 6 저장 로직을 실행합니다. 실측은 평가 단계에서 연결하며, 예측 실행 ID와 대상 시간을 명시합니다. 기존 고정 추출은 대조 기준으로 사용합니다.
+1. **Prepare and load.** Verify receipts and checksums for the operating day in the existing EBS archive and load them into `grid_phase8_demo`. Import the availability evidence and actual versions for January 15. [Phase 4 results](../phase-4/linux-replay-lab.md#twenty-four-month-run-and-november-recovery)
+2. **Transform and check.** dbt aligns forecasts, three temperature series and complete actuals on 24 UTC keys. Forecast and temperature use the decision cutoff; actuals use the evaluation cutoff. Missing or duplicate rows, late inputs and version mismatches stop the run with a recorded reason.
+3. **Save and evaluate.** The Phase 6 writers store the validated official forecast and score it with explicitly selected actual versions, forecast run IDs and target hours. The frozen export serves as a cross-check.
 
-## 예상 비용과 실제 확인 방법
+<a name="예상-비용과-실제-확인-방법"></a>
 
-시연 가동비는 가동 시간에 따른 사전 추정이며 실제 청구와 크레딧 차감액은 확인 대기입니다. [비용 확인 범위](phase-8-report.md#어떻게-접속했고-비용은-어디까지-확인했나요)
+## Cost estimate and verification
 
-## 8.2 로컬 검증 결과
+The compute estimate was based on expected session duration. Actual charges and credit usage remain unverified. [Evidence and limitations](phase-8-report.md#access-and-costs)
 
-2026-12-14 Windows에서 보관된 ISO-NE 원본과 NOAA 공개 보관소에서 받은 1월 15일 분량을 사용했습니다. 임시 PostgreSQL에 수집 영수증·원본 50건을 검증해 ISO-NE 차트 1개와 기온 지점별 72행을 적재했습니다. dbt 결과를 고정 대조군의 UTC 시간 키, 예보·기온·실측의 값과 원본 버전, 가용 시각·근거에 대조했습니다.
+<a name="82-로컬-검증-결과"></a>
 
-| 항목 | 최초 실행 | 동일 조건 재실행 |
+## 8.2 Local verification results
+
+On December 14, 2026, the Windows run used archived ISO-NE data and the January 15 files from NOAA's public archive. It verified 50 receipt and artifact pairs, loaded one ISO-NE chart and 72 temperature rows across the sites into temporary PostgreSQL, and compared UTC keys, values, source versions and availability evidence against the frozen reference.
+
+| Measure | First run | Identical replay |
 | --- | ---: | ---: |
-| dbt 검사 통과 / 경고 / 오류 | 18 / 0 / 0 | 18 / 0 / 0 |
-| 평가 시간 | 24 | 24 |
-| 신규 예측 행 | 24 | 0 |
-| 신규 평가 행 | 24 | 0 |
+| dbt pass / warn / error | 18 / 0 / 0 | 18 / 0 / 0 |
+| Evaluated hours | 24 | 24 |
+| New predictions | 24 | 0 |
+| New evaluations | 24 | 0 |
 | MAE | 650.65 MW | 650.65 MW |
 
-공개 시각이 결정 시각보다 1초 늦은 기온은 대조 자료와 일치하더라도 거부하는 반례를 추가했습니다. 저장소 단위 테스트 23개가 통과했습니다. EC2에서 쓰는 Linux 컨테이너와 Airflow 스케줄러 실행은 8.3에서 확인합니다.
+A negative test rejected temperature data available one second after the decision cutoff, even though it matched the reference. All 23 unit tests passed. Section 8.3 covers the Linux containers and Airflow scheduler on EC2.
 
-## 8.3 사용자 EC2 시연 절차
+<a name="83-사용자-ec2-시연-절차"></a>
 
-기존 EC2에서 EBS 보관 원본과 시연 전용 DB를 준비하고, Airflow에서 같은 운영일을 두 번 수동 실행했습니다. 각각의 성공 상태와 SQL로 조회한 예측·평가 건수 및 MAE를 비교했습니다. [시연 결과](#83-ec2-시연-결과)
+## 8.3 EC2 demonstration procedure
 
-## 8.3 EC2 시연 결과
+Use the EBS archive and the demonstration-only database on the existing EC2 instance. Manually run the same operating day twice in Airflow. Compare the two run states, then query PostgreSQL for prediction and evaluation counts and MAE. [Results](#83-ec2-demonstration-results)
 
-2026-12-14에 사용자가 공유한 EC2 출력에서 ISO-NE 운영일 2026-01-15의 실행 전후를 대조했습니다.
+<a name="83-ec2-시연-결과"></a>
 
-| 확인 항목 | 최초 실행 | 동일 조건 재실행 |
+## 8.3 EC2 demonstration results
+
+EC2 output shared on December 14, 2026 covered the ISO-NE operating day January 15, 2026.
+
+| Measure | First run | Identical replay |
 | --- | ---: | ---: |
-| `phase8_integrated_demo` 실행 상태 | `phase8-first` 성공 | `phase8-repeat` 성공 |
-| DAG 시작부터 완료까지 | 19.13초 | 12.07초 |
-| PostgreSQL 예측 시간 / 평가 시간 | 24 / 24 | 24 / 24 |
-| 저장된 예측 실행 / 평가 실행 | 1 / 1 | 1 / 1 |
-| 하루 MAE | 650.65 MW | 650.65 MW |
+| `phase8_integrated_demo` | `phase8-first` succeeded | `phase8-repeat` succeeded |
+| DAG duration | 19.13 seconds | 12.07 seconds |
+| Prediction / evaluation hours in PostgreSQL | 24 / 24 | 24 / 24 |
+| Stored prediction / evaluation runs | 1 / 1 | 1 / 1 |
+| Daily MAE | 650.65 MW | 650.65 MW |
 
-첫 시간인 05:00 UTC의 예측은 11,610 MW, 실측은 11,443.96 MW, 절대오차는 166.04 MW로 로컬 기준과 일치했습니다. 두 번째 DAG가 성공한 뒤에도 저장된 결과 집계가 유지돼 재실행으로 결과가 중복 누적되지 않았음을 확인했습니다. 원격 `replay_one_day`의 `PHASE8_RESULT`는 공유된 출력에 없으므로 태스크가 보고한 신규 삽입 건수는 별도 증거로 남습니다. 표의 소요 시간은 DAG의 시작·종료 로그로 계산했습니다. EC2 전체 가동 시간과 실제 청구액은 확인 대기입니다.
+At 05:00 UTC the forecast was 11,610 MW and the actual was 11,443.96 MW, giving 166.04 MW absolute error. The database counts stayed unchanged after the second successful DAG. The shared output did not include the remote task's `PHASE8_RESULT`, so the task-level inserted row count remains unverified. DAG timing is separate from instance uptime and billing.
 
-## 8.4 결과 대조와 남은 증거
+<a name="84-결과-대조와-남은-증거"></a>
 
-로컬 로그에서는 신규 예측·평가 기록이 각각 24행에서 재실행 0행으로 줄었고, EC2에서는 재실행 후에도 DB 집계가 같았습니다. [시연 범위와 남은 검증](phase-8-report.md#시연-범위와-다음-단계)
+## 8.4 Reconciliation and outstanding evidence
+
+Windows logs showed 24 new rows of each kind on the first run and zero on repeat. The EC2 aggregate stayed the same across both runs. [Scope and remaining checks](phase-8-report.md#scope-and-next-steps)

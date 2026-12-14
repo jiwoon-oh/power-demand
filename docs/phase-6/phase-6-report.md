@@ -1,31 +1,39 @@
-# Phase 6 · 예측과 평가의 버전 추적
+# Phase 6 · Versioned forecasts and evaluations
 
-**Phase 6을 완료했습니다.** ISO-NE의 공식 전일 예보 한 시간을 입력 원본까지 추적했고, 실측이 나중에 바뀌어도 당시 예측과 초기 평가가 모두 기록에 남는 것을 확인했습니다. Windows에서 구현하고 Claude Code가 독립 재현했으며, 사용자가 직접 EC2에 접속해 같은 결과를 확인했습니다. 실행 절차와 검증 기록
+English · [한국어](phase-6-report.ko.md)
 
-## 예측값과 점수를 따로 기록한 이유
+**Phase 6 is complete.** The replay traces an ISO-NE day-ahead forecast to its source and preserves both the original prediction and its initial evaluation when actuals change. The implementation ran on Windows, Claude Code reproduced it independently, and the operator confirmed the same result on EC2.
 
-전날 정오에 확인한 예보는 그날 내린 판단의 기록입니다. 실측이 정정될 때는 같은 예측을 새 실측으로 다시 채점합니다. PostgreSQL은 예측에 예보 원본과 코드 버전, 평가에 실측 버전과 평가 기준 시각을 연결합니다. 나중에 점수가 바뀐 이유를 원본까지 거슬러 올라갈 수 있고, 미래의 보정 후보도 같은 실측으로 비교할 수 있습니다. 입력과 저장 구조
+<a name="예측값과-점수를-따로-기록한-이유"></a>
 
-## 실제 실습 결과
+## Why store predictions and evaluations separately?
 
-2026년 1월 15일 ISO-NE 공식 예보 24시간을 한 번 저장하고, 같은 실행을 반복했을 때 신규 행이 0개였습니다. 최초 실측에 이어 첫 시간의 값에 100 MW를 더한 **합성 정정**을 별도 버전으로 연결했습니다. EC2와 로컬 결과가 일치했습니다.
+A forecast available at noon records the decision made at that time. Revised actuals can rescore the same prediction. PostgreSQL links the forecast to its source and code version, and each evaluation to an actual-data version and evaluation cutoff. These links explain why a score changed and allow future candidates to use the same actuals. [Data model](../phase-9/implemented-system.md#physical-erd-for-forecasts-and-evaluations)
 
-| 항목 | 최초 평가 | 합성 정정 후 평가 |
+<a name="실제-실습-결과"></a>
+
+## Controlled revision results
+
+For January 15, 2026, the first run stored 24 hourly official forecasts. An identical rerun inserted zero rows. The experiment added 100 MW to the first actual as a **synthetic revision**. Local and EC2 results agreed.
+
+| Measure | Initial evaluation | After synthetic revision |
 | --- | ---: | ---: |
-| 평가 시간 | 24 | 24 |
-| 첫 시간 예측 (MW) | 11,610 | 11,610 |
-| 첫 시간 실측 (MW) | 11,443.96 | 11,543.96 |
-| 첫 시간 절대오차 (MW) | 166.04 | 66.04 |
-| 하루 MAE (MW) | 650.65 | 646.49 |
+| Evaluated hours | 24 | 24 |
+| First-hour prediction (MW) | 11,610 | 11,610 |
+| First-hour actual (MW) | 11,443.96 | 11,543.96 |
+| First-hour absolute error (MW) | 166.04 | 66.04 |
+| Daily MAE (MW) | 650.65 | 646.49 |
 
-합성 정정 후 하루 MAE가 4.17 MW 낮아진 것은 실측 한 시간이 바뀌어 생긴 차이입니다. 정정 평가를 그대로 재실행했을 때 신규 행은 0개였습니다. EC2 결과 · Claude Code 독립 재현
+The 4.17 MW difference in daily MAE came from changing one actual. Repeating the revised evaluation inserted zero rows. The original forecast and evaluation remained queryable.
 
-## 독립 검토에서 반영한 사항
+<a name="독립-검토에서-반영한-사항"></a>
 
-기준 시각별 평가를 이력에 남겨 어느 시점에 어떤 실측이 가용했는지 확인할 수 있게 했습니다. 점수를 비교할 때는 같은 예측 실행·실측 스냅샷·평가 코드·유형에서 가장 최근 기준 시각의 평가 하나를 고릅니다. 같은 날 예측 실행이 여러 개면 실행 ID를 직접 지정합니다. Windows PostgreSQL에서 기준 시각 3개를 실측 스냅샷 2개로 집계하고, 지정한 예측 실행에만 평가 24개가 연결되는 것을 확인했습니다. 단위 테스트 21개가 통과했습니다. 이 두 보완은 Windows에서 검증했습니다. 후속 검토와 조회 예시
+## Changes after independent review
 
-## 범위와 다음 단계
+Each cutoff has an evaluation record. For score comparisons, the query selects the latest cutoff for the same forecast run, actual snapshot, evaluation code and kind. When several forecast runs cover a date, the run ID selects the intended one. A Windows PostgreSQL test grouped three cutoff records into two actual snapshots and linked 24 evaluation rows only to the specified forecast run. All 21 unit tests passed. Both changes were verified on Windows.
 
-이번 원격 실습은 과거 일반일 하루를 재현했습니다. 실제 가을 전환일은 공식 예보 한 시간이 빠져 있어 현재의 하루 전체 재현에서 거부됩니다. 두 오전 1시를 서로 다른 UTC 시간으로 보존하는 동작은 합성 표본으로 확인했습니다.
+<a name="범위와-다음-단계"></a>
 
-Phase 5 평가에 따라 공식 예보를 운영 기준으로 유지합니다. Phase 7에서는 통제된 실패 상황에서 탐지와 재처리가 제대로 되는지, 복구 뒤 결과가 중복되지 않는지 검증합니다. 단계별 완료 기준
+## Scope and next steps
+
+The EC2 demonstration covered one archived ordinary day. The current full-day replay rejects a real autumn transition day with one missing official forecast. A synthetic case verified that both local 01:00 hours map to different UTC keys. Phase 5 retained the official forecast. Phase 7 tested detection, targeted recovery and duplicate-free retries. [Recovery tests](../phase-7/phase-7-report.md)

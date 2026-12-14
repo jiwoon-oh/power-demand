@@ -1,13 +1,21 @@
-# Airflow 백필 · 공개 실행 기록
+# Airflow backfill · public execution log
 
-### 부분 복구 실제 결과
+English · [한국어](linux-replay-lab.ko.md)
 
-사용자가 공유한 EC2 출력에서 첫 백필은 7회 시도 중 6회 성공했습니다. 12월 4일의 실패는 `attempt_id=4`, `failed_step=archive`였습니다. 실패 건만 재처리한 뒤 12월 4일에만 `attempt_id=8`의 성공이 추가됐고, 기존 실패 이력은 남았습니다. 나머지 6일에는 새 시도가 없었으며 복구 전후 출력의 결과 SHA-256 6개가 모두 일치했습니다. 최신 성공은 7일 각각 24시간, 총 168시간입니다. 현재 상태
+<a name="부분-복구-실제-결과"></a>
 
-## 24개월 실행 결과와 11월 복구
+### Partial recovery results
 
-2024년 12월부터 2026년 11월까지 730일·17,520시간을 처리했습니다. 마지막 달의 첫 실행에서 실제 적재가 빠진 것을 DB 집계로 발견해 11월만 백필했고, 최종 실패·대기 날짜는 각각 0일이었습니다.
+The EC2 output showed six successes in the first seven attempts. December 4 failed at the `archive` step (`attempt_id=4`). Rerunning only the failed day added successful attempt 8 for December 4 and retained its failure record. The other six dates had no new attempts, and all six result checksums matched before and after recovery. The latest successful results covered all seven dates at 24 hours each, for **168 hours** in total.
 
-## EC2 최종 저장 확인
+<a name="24개월-실행-결과와-11월-복구"></a>
 
-공통 평가 표본 17,470시간, 최종 모델 학습 8,675시간, 최종 평가 8,735시간을 저장했습니다. 미리보기와 저장 건수 및 파일 검증값의 일치를 확인했습니다. [Phase 4 보고서](phase-4-report.md)
+## Twenty-four-month run and November recovery
+
+The backfill processed **730 local operating days and 17,520 hours** from December 2024 through November 2026. A database count showed that the first run for the final month had loaded no November rows. Rerunning November alone completed the month. The final counts showed zero failed and zero pending dates.
+
+<a name="ec2-최종-저장-확인"></a>
+
+## Final EC2 dataset freeze
+
+The freeze saved 17,470 common eligible hours, 8,675 final-training hours and 8,735 final-test hours. The preview and committed run matched on row counts and file verification values. [Phase 4 report](phase-4-report.md)
