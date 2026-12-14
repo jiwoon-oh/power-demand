@@ -22,19 +22,22 @@ Windows의 Python **3.13.9**에서 검증했습니다. 가상환경의 Python을
 
 ## 더 넓은 로컬 검증
 
-전체 단위 테스트는 수집 외에도 DST 시간 경계, 백필 재개, 모델 평가 시간 분할, 실측 버전과 하루치 시연의 입력 가용성을 검사합니다. Python 3.13 환경에 `scikit-learn`, `psycopg2-binary`, `tzdata`와 그 의존성이 필요합니다. 검증에 사용한 버전은 각각 `1.9.1`, `2.9.13`, `2026.6`입니다. 이 의존성을 설치한 가상환경의 Python으로 저장소 루트에서 다음을 실행합니다.
+전체 단위 테스트는 수집 외에도 DST 시간 경계, 백필 재개, 모델 평가 시간 분할, 실측 버전과 하루치 시연의 입력 가용성을 검사합니다. 저장소 루트에서 Python 3.13으로 별도 가상환경을 만들고 [테스트 의존성 파일](../../requirements-test.txt)의 고정 버전을 해당 환경에 설치합니다. 설치가 끝난 뒤 같은 Python으로 테스트를 실행합니다.
 
 ```powershell
+python -m venv .local/test-venv
+$testPython = '.local/test-venv/Scripts/python.exe'
+& $testPython -m pip install -r requirements-test.txt
 & $testPython -E -s -B -m unittest discover -s tests -v
 ```
 
-`$testPython`에는 의존성을 설치한 가상환경의 `Scripts/python.exe` 경로를 지정합니다. 9.3에서는 작업 파일만 옮긴 새 폴더에 별도 가상환경을 만들고, 확보해 둔 패키지로 **23개 테스트를 모두 통과**했습니다. 이 환경에서는 패키지 인덱스에서 해당 버전을 다시 내려받는 설치를 완료하지 못했습니다.
+성공하면 `Ran 23 tests`와 `OK`가 표시됩니다. `-E`는 `PYTHONPATH`를 무시합니다. 위 명령처럼 패키지를 가상환경에 직접 설치하면 `-E`를 사용해도 해당 패키지를 읽을 수 있습니다. 기존에 `pip install --target`과 `PYTHONPATH`로 준비한 환경에는 패키지 경로를 읽을 수 있도록 `-E`를 빼야 합니다.
 
 ## 실제 데이터로 재현할 때
 
 | 목적 | 필요한 환경과 입력 | 비교할 결과 |
 | --- | --- | --- |
 | 사계절 모델 평가 | Windows Python과 모델 의존성, Phase 4에서 고정한 학습·평가 추출 | 최종 학습 8,675시간, 테스트 8,735시간, 공식 예보 MAE 309.35 MW. [평가 절차](../phase-5/execution-plan.md#54-최종-평가-실행) |
-| EC2 하루치 통합 시연 | 기존 Linux EC2, Docker Compose의 Airflow·PostgreSQL·dbt 환경, 2026-01-15의 EBS 보관본과 검증 패키지 | DAG 두 번 성공, 예측·평가 각 24시간 및 저장 실행 각 1건, 하루 MAE 650.65 MW. [시연 절차와 결과](../phase-8/execution-plan.md#83-사용자-ec2-시연-절차) |
+| EC2 하루치 통합 시연 | 기존 Linux EC2, Docker Compose의 Airflow·PostgreSQL·dbt 환경, 2026-01-15의 EBS 보관본과 검증 패키지 | DAG 두 번 성공, 예측·평가 각 24시간 및 저장 실행 각 1건, 하루 MAE 650.65 MW. [실행 절차](../phase-8/execution-plan.md#83-사용자-ec2-시연-절차) · [시연 결과](../phase-8/execution-plan.md#83-ec2-시연-결과) |
 
 빠른 시작의 성공은 작은 입력에서 수집 코드가 기대대로 동작했다는 뜻입니다. 실제 원본 적재와 모델 성능의 근거는 위의 별도 실행 기록에서 확인할 수 있습니다.
